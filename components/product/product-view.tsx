@@ -21,7 +21,7 @@ import { imagesForColour } from '@/lib/catalogue/gallery';
 export type ViewVariant = { id: string; colour: string | null; size: string | null; option: string | null; group: string | null; priceKobo: number; soldOut: boolean; lowStock: number | null };
 export type ViewProduct = {
   id: string; slug: string; name: string; type: ProductType; designSlug: string | null;
-  compareAtKobo: number | null; madeToOrder: boolean; optionLabel: string;
+  basePriceKobo: number; compareAtKobo: number | null; madeToOrder: boolean; optionLabel: string;
   images: { url: string; alt: string; colour?: string | null }[]; variants: ViewVariant[]; quality?: 'normal' | 'premium' | null;
 };
 export type ViewBundle = { slug: string; name: string; priceKobo: number; separateKobo: number; contents: string[] };
@@ -67,7 +67,7 @@ export function ProductView({ product: p, bundle, children }: { product: ViewPro
     return p.variants.some((v) => !v.soldOut && (!need.colour || !c || v.colour === c) && (!need.size || !s || v.size === s) && (!need.option || !o || v.option === o));
   };
 
-  const price = selected?.priceKobo ?? Math.min(...p.variants.map((v) => v.priceKobo));
+  const price = selected?.priceKobo ?? (p.variants.length ? Math.min(...p.variants.map((v) => v.priceKobo)) : p.basePriceKobo);
   const hasRange = !selected && new Set(p.variants.map((v) => v.priceKobo)).size > 1;
   const garment = p.type === 'tee' || p.type === 'sweatshirt' || p.type === 'hoodie';
 
@@ -95,7 +95,7 @@ export function ProductView({ product: p, bundle, children }: { product: ViewPro
     setAdded(true); window.setTimeout(() => setAdded(false), 2500);
     return true;
   };
-  const label = selected?.soldOut ? 'Sold out' : missing ? `Choose a ${missing}` : added ? 'Added to bag' : 'Add to bag';
+  const label = p.variants.length === 0 ? 'Not available yet' : selected?.soldOut ? 'Sold out' : missing ? `Choose a ${missing}` : added ? 'Added to bag' : 'Add to bag';
   const disabled = !selected || selected.soldOut;
 
   const chip = (on: boolean, off: boolean) => `relative inline-flex min-h-12 min-w-12 items-center justify-center rounded-btn border-2 px-4 text-base font-semibold transition-colors ${on ? 'border-ink bg-ink text-paper' : off ? 'border-line bg-transparent text-muted line-through' : 'border-line bg-white hover:border-ink'}`;

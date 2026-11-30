@@ -113,6 +113,22 @@ test('admin: add a photo straight into a colour section (no description needed) 
   expect(a.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`)).toEqual([]);
 });
 
+test('an active product with no colours or sizes yet still has a page (it used to fail the whole site build)', async ({ page }) => {
+  await q(`delete from products where slug = 'e2e-no-variants'`);
+  await q(`insert into products (slug, name, type, base_price_kobo, status) values ('e2e-no-variants', 'E2E No Variants Tee', 'tee', 1800000, 'active')`);
+  await page.goto(`${B}/api/dev/login?email=admin@example.com&role=admin&next=/admin/catalogue`);
+  const [p] = await q(`select id from products where slug = 'e2e-no-variants'`);
+  await page.goto(`${B}/admin/catalogue/products/${p.id}`);
+  await page.getByRole('button', { name: 'Save product' }).click();          // refreshes the storefront cache, as a real edit does
+  await expect(page.getByText('Product saved.')).toBeVisible();
+  await expect.poll(async () => (await page.request.get(`${B}/products/e2e-no-variants`)).status(), { timeout: 60_000, intervals: [1500] }).toBe(200);
+  await page.goto(`${B}/products/e2e-no-variants`);
+  await expect(page.getByRole('heading', { name: 'E2E No Variants Tee' })).toBeVisible();
+  await expect(page.getByText('₦18,000').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Not available yet' })).toBeDisabled();
+  await q(`delete from products where slug = 'e2e-no-variants'`);
+});
+
 test('product pages stay accessible', async ({ page }) => {
   await page.goto(`${B}/products/e2e-word-sweatshirt`);
   const a = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();

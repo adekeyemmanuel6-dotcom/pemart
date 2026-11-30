@@ -43,7 +43,7 @@ export default async function ProductPage({ params }: Props) {
   const real = p.product_images.filter((i) => !i.url.startsWith('/placeholders/') && !i.url.startsWith('/designs/'));
   const view: ViewProduct = {
     id: p.id, slug: p.slug, name: p.name, type: p.type, designSlug: design?.slug ?? null,
-    compareAtKobo: p.compare_at_kobo, madeToOrder: p.is_made_to_order, optionLabel: OPTION_LABEL[p.type] ?? 'Style',
+    basePriceKobo: p.base_price_kobo, compareAtKobo: p.compare_at_kobo, madeToOrder: p.is_made_to_order, optionLabel: OPTION_LABEL[p.type] ?? 'Style',
     images: p.design_id && !real.length ? [] : (real.length ? real : p.product_images).map((i) => ({ url: i.url, alt: i.alt.trim() || [p.name, i.colour].filter(Boolean).join(', '), colour: i.colour ?? null })),
     quality: p.quality ?? null,
     variants: p.product_variants.map((v) => ({ id: v.id, colour: v.colour, size: v.size, option: v.option, group: v.option_group, priceKobo: variantPrice(p, v), soldOut: isSoldOut(v), lowStock: availableQty(v) })),
@@ -57,7 +57,8 @@ export default async function ProductPage({ params }: Props) {
   const zones = cat.zones.map((z) => ({ name: z.name, states: z.states, feeKobo: z.fee_kobo, leadDays: z.lead_days }));
   const related = relatedProducts(cat, p).map((r) => toCard(cat, r));
 
-  const prices = view.variants.map((v) => v.priceKobo);
+  // A product can be active before its variants (colours and sizes) exist: price it from the base price instead of failing the page.
+  const prices = view.variants.length ? view.variants.map((v) => v.priceKobo) : [p.base_price_kobo];
   const inStock = view.variants.some((v) => !v.soldOut);
   const offerBase = { '@type': 'Offer', priceCurrency: 'NGN', availability: `https://schema.org/${inStock ? 'InStock' : 'OutOfStock'}`, url: `${base}/products/${p.slug}` };
   const lowPrice = Math.min(...prices), highPrice = Math.max(...prices);
