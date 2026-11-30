@@ -3,7 +3,7 @@ import { NIGERIAN_STATES } from '@/lib/shipping';
 import { WORD_THEMES, BRAND_COLLECTIONS } from '@/lib/brand';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { FRAME_SIZES_DEFAULT, GARMENT_COLOURS_DEFAULT, GARMENT_SIZES_DEFAULT } from '@/lib/catalogue/garment-defaults';
+import { createDesignProducts, type DesignLite } from './design-products';
 import { adm, refreshStorefront, requireAdmin, requirePerm } from './db';
 import { bool, int, kobo, lagosDt, list, optStr, run, str } from './actions-core';
 import type { AdminResult } from './types';
@@ -75,7 +75,8 @@ export async function saveDesignAction(_p: AdminResult, fd: FormData): Promise<A
     // "Also create its products": for a NEW design, set it up with its garments (and frame) as drafts, so it can be priced straight away.
     let extra = '';
     if (!id && bool(fd, 'make_products')) {
-      const r = await adm<{ products: number }>('admin_design_make_products', me, { design_id: saved.id, garments: true, frame: bool(fd, 'make_frame'), colours: GARMENT_COLOURS_DEFAULT, sizes: GARMENT_SIZES_DEFAULT, frame_sizes: FRAME_SIZES_DEFAULT });
+      const { design, slugs } = await designAndSlugs(me, saved.id);
+      const r = await createDesignProducts(me, design, { garments: true, frame: bool(fd, 'make_frame') }, slugs);
       extra = ` ${r.products} draft product${r.products === 1 ? '' : 's'} created: set their prices under Products (filter: Draft).`;
     }
     refreshStorefront();
@@ -83,17 +84,39 @@ export async function saveDesignAction(_p: AdminResult, fd: FormData): Promise<A
   });
 }
 
+type CatLite = { designs: DesignLite[]; products: { slug: string; design_id?: string | null }[] };
+async function designAndSlugs(me: Parameters<typeof adm>[1], designId: string) {
+  const cat = await adm<CatLite>('admin_catalogue_list', me);
+  const design = cat.designs.find((d) => d.id === designId);
+  if (!design) throw new Error('That design no longer exists.');
+  return { design, slugs: new Set(cat.products.map((p) => p.slug)) };
+}
+
 /** Create the garments (and optionally the frame) of an existing design as drafts with no price. Never duplicates or overwrites. */
 export async function makeDesignProductsAction(_p: AdminResult, fd: FormData): Promise<AdminResult> {
   const me = await requirePerm('catalogue');
   return run(CAT, async () => {
-    const r = await adm<{ products: number; variants: number; existing: number }>('admin_design_make_products', me, {
-      design_id: uuid.parse(str(fd, 'design_id')), garments: bool(fd, 'garments'), frame: bool(fd, 'frame'),
-      colours: GARMENT_COLOURS_DEFAULT, sizes: GARMENT_SIZES_DEFAULT, frame_sizes: FRAME_SIZES_DEFAULT,
-    });
+    const { design, slugs } = await designAndSlugs(me, uuid.parse(str(fd, 'design_id')));
+    const r = await createDesignProducts(me, design, { garments: bool(fd, 'garments'), frame: bool(fd, 'frame') }, slugs);
     refreshStorefront();
-    if (r.products === 0 && r.variants === 0) return done('Nothing new to create: those products already exist.');
-    return done(`${r.products} draft product${r.products === 1 ? '' : 's'} created (${r.variants} colour and size options)${r.existing ? `, ${r.existing} already existed` : ''}. Set their prices under Products (filter: Draft).`);
+    if (r.products === 0) return done('Nothing new to create: those products already exist.');
+    return done(`${r.products} draft product${r.products === 1 ? '' : 's'} created${r.variants ? ` (${r.variants} colour and size options)` : ''}${r.existing ? `, ${r.existing} already existed` : ''}. Set their prices under Products (filter: Draft).`);
+  });
+}
+
+/** For every design that has no products yet: create its garments and frame as drafts. One click from the Products list. */
+export async function makeAllDesignProductsAction(_p: AdminResult, fd: FormData): Promise<AdminResult> {
+  const me = await requirePerm('catalogue');
+  return run(CAT, async () => {
+    const cat = await adm<CatLite>('admin_catalogue_list', me);
+    const slugs = new Set(cat.products.map((p) => p.slug));
+    const hasProducts = (d: DesignLite) => cat.products.some((p) => (p.design_id !== undefined ? p.design_id === d.id : p.slug.startsWith(`${d.slug}-`)));
+    const todo = cat.designs.filter((d) => !hasProducts(d));
+    if (todo.length === 0) return done('Every design already has products.');
+    let made = 0;
+    for (const d of todo.slice(0, 40)) made += (await createDesignProducts(me, d, { garments: true, frame: bool(fd, 'frame') }, slugs)).products;
+    refreshStorefront();
+    return done(`${made} draft products created for ${Math.min(todo.length, 40)} design${todo.length === 1 ? '' : 's'}${todo.length > 40 ? ` (the first 40; press again for the rest)` : ''}. Set their prices below (filter: Draft).`);
   });
 }
 

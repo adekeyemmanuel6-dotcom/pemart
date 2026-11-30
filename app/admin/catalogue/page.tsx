@@ -4,7 +4,7 @@ import { ActionForm } from '@/components/admin/action-form';
 import { ProductBulk } from '@/components/admin/product-bulk';
 import { DeleteMany, DeleteOne } from '@/components/admin/delete-many';
 import { deleteBundlesAction, deleteCollectionsAction, deleteDesignsAction } from '@/lib/admin/actions-catalogue';
-import { makeDesignProductsAction } from '@/lib/admin/actions-admin';
+import { makeAllDesignProductsAction, makeDesignProductsAction } from '@/lib/admin/actions-admin';
 import { Card, DataTable, PageTitle, inputCls, labelCls } from '@/components/admin/ui';
 import { adm, requirePerm } from '@/lib/admin/db';
 import { saveCollectionAction, saveDesignAction, saveProductAction } from '@/lib/admin/actions-admin';
@@ -28,8 +28,11 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
   const sp = await searchParams; const tab = (TABS as readonly string[]).includes(sp.tab ?? '') ? sp.tab! : 'products';
   const cat = await adm<Cat>('admin_catalogue_list', me);
   const q = (sp.q ?? '').toLowerCase();
+  // Which products belong to which design. Older databases do not send design_id, so fall back to the product's web address (it starts with the design's).
   const byDesign = new Map<string, number>();
-  for (const p of cat.products) if (p.design_id) byDesign.set(p.design_id, (byDesign.get(p.design_id) ?? 0) + 1);
+  const knowsDesign = cat.products.some((p) => p.design_id !== undefined);
+  for (const d of cat.designs) byDesign.set(d.id, cat.products.filter((p) => (knowsDesign ? p.design_id === d.id : p.slug.startsWith(`${d.slug}-`))).length);
+  const bareDesigns = cat.designs.filter((d) => (byDesign.get(d.id) ?? 0) === 0);
   const collOpts = cat.collections.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>));
   return (
     <>
@@ -47,6 +50,15 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
             </Link>
           ))}
         </nav>
+        {bareDesigns.length > 0 && (
+          <section className="mb-4 rounded-lg border-2 border-ink bg-sand/50 p-4" aria-label="Designs without products">
+            <h2 className="display text-2xl">{bareDesigns.length} design{bareDesigns.length === 1 ? ' has' : 's have'} no products yet</h2>
+            <p className="mt-1 text-sm text-muted">A design needs products before you can set a price or add pictures. These are not in the list below yet: {bareDesigns.slice(0, 8).map((d) => d.name).join(', ')}{bareDesigns.length > 8 ? ` and ${bareDesigns.length - 8} more` : ''}.</p>
+            <ActionForm action={makeAllDesignProductsAction} submitLabel={`Create products for ${bareDesigns.length === 1 ? 'this design' : 'all of them'}`} pendingLabel="Creating…" className="mt-2">
+              <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="frame" className="size-5 accent-ink" />Also a framed print for each</label>
+              <p className="text-xs text-muted">Creates a Normal T-shirt, Premium T-shirt, Sweatshirt and Hoodie for each, in every colour and size, as drafts with no price. They then appear in this list (filter: Draft).</p>
+            </ActionForm>
+          </section>)}
         <ProductBulk key={`${sp.status ?? ''}|${sp.q ?? ''}`} rows={cat.products.filter((p) => (!q || p.name.toLowerCase().includes(q) || p.slug.includes(q)) && (!sp.status || statusOf(p) === sp.status)).map((p) => ({ id: p.id, name: p.name, slug: p.slug, type: p.type, price: formatNaira(p.base_price_kobo), variants: p.variants, images: p.images, status: statusOf(p) }))} />
         <Card title="New product" className="mt-5"><ActionForm action={saveProductAction} submitLabel="Create product" pendingLabel="Creating…" resetOnSuccess>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

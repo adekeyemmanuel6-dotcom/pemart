@@ -82,5 +82,6 @@ A **design** (word) on its own has nothing to price: prices belong to its **prod
 - **New word:** tick **"Also create its products so I can set the prices"** (on by default) and, if you sell it as a print, **"Also a framed print"**, then Save. The products are created as drafts with no price.
 - **A word that has no products yet** is flagged **"No products yet"** in the list. Open it and press **Create the garments and frame**. It only creates what is missing; it never duplicates or overwrites a price or photo you set.
 - Each word now shows how many products it has.
+- **From the Products list:** if any design has no products, a banner at the top says so and lists them, with one button to create the products for **all of them** (optionally with a framed print each). This works even before migration 0033 has been applied.
 - Then go to **Products**, filter **Draft**, and set the prices (the bulk **Same price for selected** bar is the quickest), add photos, and set them Active.
 The colours and sizes used are Black, White, Royal Blue, Army Green, Yellow, Navy Blue, Pink, Brown and S to XXL; frames come in 12 × 16 and 16 × 20 inches.
