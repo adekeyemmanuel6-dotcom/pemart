@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ActionForm } from '@/components/admin/action-form';
 import { ProductBulk } from '@/components/admin/product-bulk';
+import { DeleteMany, DeleteOne } from '@/components/admin/delete-many';
+import { deleteBundlesAction, deleteCollectionsAction, deleteDesignsAction } from '@/lib/admin/actions-catalogue';
 import { Card, DataTable, PageTitle, inputCls, labelCls } from '@/components/admin/ui';
 import { adm, requirePerm } from '@/lib/admin/db';
 import { saveCollectionAction, saveDesignAction, saveProductAction } from '@/lib/admin/actions-admin';
@@ -56,15 +58,18 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
         <DataTable caption="Bundles" head={['Bundle', 'Kind', 'Price', 'Items', 'Available until', 'Status']}>
           {cat.bundles.map((b) => (<tr key={b.id}><td className="px-3 py-2.5"><Link href={`/admin/catalogue/bundles/${b.id}`} className="font-semibold underline underline-offset-4">{b.name}</Link></td><td className="px-3 py-2.5">{b.kind}</td><td className="px-3 py-2.5">{formatNaira(b.price_kobo)}</td><td className="px-3 py-2.5">{b.slots}</td><td className="px-3 py-2.5">{b.available_until ? new Date(b.available_until).toLocaleDateString('en-NG') : '—'}</td><td className="px-3 py-2.5">{b.is_active ? 'Live' : 'Hidden'}</td></tr>))}
         </DataTable>
-        <Link href="/admin/catalogue/bundles/new" className="mt-4 inline-flex min-h-11 items-center rounded-btn bg-ink px-5 text-sm font-semibold text-paper">New bundle</Link></>)}
+        <Link href="/admin/catalogue/bundles/new" className="mt-4 inline-flex min-h-11 items-center rounded-btn bg-ink px-5 text-sm font-semibold text-paper">New bundle</Link>
+        <DeleteMany action={deleteBundlesAction} noun="bundle" items={cat.bundles.map((b) => ({ id: b.id, name: b.name, hint: b.kind }))} /></>)}
 
       {tab === 'designs' && (<div className="space-y-2">
-        {cat.designs.map((d) => (<details key={d.id} className="rounded-lg border border-line bg-sand/30 p-3"><summary className="min-h-11 cursor-pointer font-semibold">{d.name} <span className="text-sm font-normal text-muted">· {d.slug}{d.is_active ? '' : ' · hidden'}</span></summary><DesignForm d={d} collOpts={collOpts} /></details>))}
-        <details className="rounded-lg border-2 border-ink p-3"><summary className="min-h-11 cursor-pointer font-semibold">+ New design</summary><DesignForm collOpts={collOpts} /></details></div>)}
+        {cat.designs.map((d) => (<details key={d.id} className="rounded-lg border border-line bg-sand/30 p-3"><summary className="min-h-11 cursor-pointer font-semibold">{d.name} <span className="text-sm font-normal text-muted">· {d.slug}{d.is_active ? '' : ' · hidden'}</span></summary><DesignForm d={d} collOpts={collOpts} /><DeleteOne action={deleteDesignsAction} id={d.id} noun="design" name={d.name} /></details>))}
+        <details className="rounded-lg border-2 border-ink p-3"><summary className="min-h-11 cursor-pointer font-semibold">+ New design</summary><DesignForm collOpts={collOpts} /></details>
+        <DeleteMany action={deleteDesignsAction} noun="design" items={cat.designs.map((d) => ({ id: d.id, name: d.name, hint: d.slug }))} /></div>)}
 
       {tab === 'collections' && (<div className="space-y-2">
-        {cat.collections.map((c) => (<details key={c.id} className="rounded-lg border border-line bg-sand/30 p-3"><summary className="min-h-11 cursor-pointer font-semibold">{c.name} <span className="text-sm font-normal text-muted">· {c.slug}{c.is_active ? '' : ' · hidden'}</span></summary><CollectionForm c={c} /></details>))}
-        <details className="rounded-lg border-2 border-ink p-3"><summary className="min-h-11 cursor-pointer font-semibold">+ New collection</summary><CollectionForm /></details></div>)}
+        {cat.collections.map((c) => (<details key={c.id} className="rounded-lg border border-line bg-sand/30 p-3"><summary className="min-h-11 cursor-pointer font-semibold">{c.name} <span className="text-sm font-normal text-muted">· {c.slug}{c.is_active ? '' : ' · hidden'}</span></summary><CollectionForm c={c} /><DeleteOne action={deleteCollectionsAction} id={c.id} noun="collection" name={c.name} /></details>))}
+        <details className="rounded-lg border-2 border-ink p-3"><summary className="min-h-11 cursor-pointer font-semibold">+ New collection</summary><CollectionForm /></details>
+        <DeleteMany action={deleteCollectionsAction} noun="collection" items={cat.collections.map((c) => ({ id: c.id, name: c.name, hint: c.slug }))} /></div>)}
     </>
   );
 }

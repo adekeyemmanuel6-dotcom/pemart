@@ -6,6 +6,8 @@ import { SlotEditor, type Slot } from '@/components/admin/slot-editor';
 import { Card, inputCls, labelCls } from '@/components/admin/ui';
 import { adm, requirePerm } from '@/lib/admin/db';
 import { saveBundleAction } from '@/lib/admin/actions-admin';
+import { DeleteOne } from '@/components/admin/delete-many';
+import { deleteBundlesAction } from '@/lib/admin/actions-catalogue';
 
 export const metadata: Metadata = { title: 'Edit bundle' };
 type B = { id: string; slug: string; name: string; kind: string; description: string | null; price_kobo: number; available_from: string | null; available_until: string | null; image: string | null; badge: string | null; sort_order: number; is_active: boolean; slots: (Slot & { id: string })[] };
@@ -38,6 +40,7 @@ export default async function BundleEdit({ params }: { params: Promise<{ id: str
           <p className="mt-1 text-sm text-muted">Gift boxes are hidden automatically after their &ldquo;available until&rdquo; time (Lagos time).</p></Card>
         <Card title="What the customer chooses" className="mt-4"><SlotEditor initial={(b?.slots ?? []).map(({ id: _id, ...s }) => { void _id; return s; })} collections={cat.collections} products={settings.products} /></Card>
       </ActionForm>
+      {b && <Card title="Delete this bundle" className="mt-4"><p className="text-sm text-muted">A bundle that is on a past order cannot be deleted; switch off &ldquo;Visible on the store&rdquo; to hide it instead.</p><DeleteOne action={deleteBundlesAction} id={b.id} noun="bundle" name={b.name} next="/admin/catalogue?tab=bundles" /></Card>}
     </>
   );
 }

@@ -1,4 +1,5 @@
 'use server';
+import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { parseProductCsv, type ImportProduct } from '@/lib/catalogue/csv';
 import { AdminError, adm, isMissingFunction, refreshStorefront, requirePerm } from './db';
@@ -95,4 +96,37 @@ export async function bulkProductDeleteAction(_p: AdminResult, fd: FormData): Pr
       throw e;
     }
   });
+}
+
+type DeleteResult = { deleted: number; blocked: { name: string; reason: string }[]; detached?: { products: number; designs: number } };
+const NEEDS_0032 = 'This needs a database update first: apply supabase/migrations/0032_catalogue_delete.sql in Supabase, then try again.';
+/** Delete designs, collections or bundles (one or many). The database decides what is safe; the message says exactly what happened. */
+async function deleteMany(fd: FormData, fn: string, noun: string, extra?: (r: DeleteResult) => string): Promise<AdminResult> {
+  const me = await requirePerm('catalogue');
+  const ids = idsOf(fd);
+  if (ids.length === 0) return { ok: false, message: `Choose at least one ${noun} first.` };
+  if (str(fd, 'confirm') !== 'yes') return { ok: false, message: 'Tick the box to confirm the permanent delete.' };
+  let go: string | null = null;
+  const next = str(fd, 'next');
+  const res = await run(['/admin/catalogue'], async () => {
+    try {
+      const r = await adm<DeleteResult>(fn, me, { ids });
+      refreshStorefront();
+      if (r.deleted > 0 && /^\/admin\/catalogue[\w?=&/-]*$/.test(next)) go = next;
+      const parts = [`${r.deleted} ${noun}${r.deleted === 1 ? '' : 's'} deleted.`];
+      if (extra && r.deleted > 0) { const e = extra(r); if (e) parts.push(e); }
+      for (const b of r.blocked) parts.push(`${b.name}: not deleted, ${b.reason}`);
+      return { ok: r.deleted > 0 || r.blocked.length === 0, message: parts.join(' ') };
+    } catch (e) {
+      if (isMissingFunction(e)) return { ok: false, message: NEEDS_0032 };
+      throw e;
+    }
+  });
+  if (go && res?.ok) redirect(go);
+  return res;
+}
+export async function deleteDesignsAction(_p: AdminResult, fd: FormData): Promise<AdminResult> { return deleteMany(fd, 'admin_designs_delete', 'design'); }
+export async function deleteBundlesAction(_p: AdminResult, fd: FormData): Promise<AdminResult> { return deleteMany(fd, 'admin_bundles_delete', 'bundle'); }
+export async function deleteCollectionsAction(_p: AdminResult, fd: FormData): Promise<AdminResult> {
+  return deleteMany(fd, 'admin_collections_delete', 'collection', (r) => (r.detached && (r.detached.products || r.detached.designs) ? `Their ${r.detached.products} product${r.detached.products === 1 ? '' : 's'} and ${r.detached.designs} design${r.detached.designs === 1 ? '' : 's'} were kept, no longer in a collection.` : ''));
 }

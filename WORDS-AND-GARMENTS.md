@@ -66,3 +66,11 @@ Apply `supabase/migrations/0031_catalogue_bulk.sql` (rollback: `supabase/rollbac
 - **Set status**: Active, Draft or Archived for everything selected.
 - **Same price for selected**: one price for all selected products (must be above ₦0), for example all Premium T-shirts.
 - **Delete archived**: permanently deletes the selected products that are **Archived**. It asks you to tick a confirmation box and confirm again. Active and draft products are never deleted by it, and an archived product that is on a past order is kept (so old orders stay readable). Photos and variants of a deleted product are deleted with it.
+
+## Deleting designs, collections and bundles (migration 0032)
+Apply `supabase/migrations/0032_catalogue_delete.sql` (rollback: `supabase/rollback/0032_catalogue_delete.sql`). In **Admin → Catalogue**:
+- Open a **design**, **collection** or **bundle** (a design/collection opens in place on its tab; a bundle opens on its own page) and use **Delete this …** at the bottom, or use **Delete several …** on the tab: tick what you want, tick "Yes, delete permanently", confirm.
+- **Designs** can only be deleted when nothing uses them: no product carries the design and no bundle offers it. Otherwise it is kept and the message says which (for example "3 products still use it": delete or change those products first, or just hide the design).
+- **Collections** are deleted freely; their products and designs are **kept** and simply no longer belong to a collection (the message says how many). A collection a bundle slot is restricted to is protected until you change that bundle.
+- **Bundles** are deleted with their slots. A bundle that is **on a past order** is kept so the order stays readable: switch off "Visible on the store" to hide it. A combo that replaced a bundle simply loses the link.
+- Nothing partial: each item is checked on its own, so ticking several deletes the ones that can go and tells you why the others stayed.

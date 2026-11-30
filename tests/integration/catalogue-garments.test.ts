@@ -170,4 +170,61 @@ describe.skipIf(!TEST_DB)('sweatshirts, quality and colour photos (migration 002
       expect(await q(`select 1 from products where id = $1`, [ordered])).toHaveLength(1);                // on a past order: kept
     });
   });
+
+  describe('migration 0032: deleting designs, collections and bundles', () => {
+    const del = (fn: string, ids: string[]) => rpc(fn, { actor: admin, ids });
+    const design = async (slug: string) => (await q(`insert into designs (slug, name) values ($1, $1) returning id`, [slug]))[0]!.id as string;
+    const collection = async (slug: string) => (await q(`insert into collections (slug, name) values ($1, $1) returning id`, [slug]))[0]!.id as string;
+    const bundle = async (slug: string) => (await q(`insert into bundles (slug, name, kind, price_kobo) values ($1, $1, 'combo', 100) returning id`, [slug]))[0]!.id as string;
+
+    it('designs: unused ones are deleted; one still on a product or in a bundle slot is refused with the reason', async () => {
+      const free = await design('del-free'), used = await design('del-used'), inBundle = await design('del-bundle');
+      await q(`insert into products (slug, name, type, design_id, base_price_kobo, status) values ('del-used-tee', 'x', 'tee', $1, 100, 'draft')`, [used]);
+      const bid = await bundle('del-b1');
+      await q(`insert into bundle_slots (bundle_id, label, product_type, allowed_design_ids) values ($1, 'Tee', 'tee', array[$2::uuid])`, [bid, inBundle]);
+      const r = await del('admin_designs_delete', [free, used, inBundle]);
+      expect(r.error).toBeNull();
+      expect(r.data.deleted).toBe(1);
+      expect(r.data.blocked.map((b: { name: string }) => b.name).sort()).toEqual(['del-bundle', 'del-used']);
+      expect(r.data.blocked.find((b: { name: string }) => b.name === 'del-used').reason).toMatch(/1 product still uses it/);
+      expect(r.data.blocked.find((b: { name: string }) => b.name === 'del-bundle').reason).toMatch(/offered in del-b1/);
+      expect(await q(`select 1 from designs where id = $1`, [free])).toHaveLength(0);
+      expect(await q(`select 1 from designs where id in ($1,$2)`, [used, inBundle])).toHaveLength(2);
+    });
+
+    it('collections: deleted, their products and designs are kept unassigned and counted; refused while a bundle slot is restricted to it', async () => {
+      const col = await collection('del-col'), locked = await collection('del-locked');
+      await q(`insert into products (slug, name, type, collection_id, base_price_kobo, status) values ('del-col-p', 'x', 'tee', $1, 100, 'draft')`, [col]);
+      await q(`insert into designs (slug, name, collection_id) values ('del-col-d', 'd', $1)`, [col]);
+      const bid = await bundle('del-b2');
+      await q(`insert into bundle_slots (bundle_id, label, product_type, allowed_collection_id) values ($1, 'Tee', 'tee', $2)`, [bid, locked]);
+      const r = await del('admin_collections_delete', [col, locked]);
+      expect(r.data.deleted).toBe(1);
+      expect(r.data.detached).toEqual({ products: 1, designs: 1 });
+      expect(r.data.blocked).toHaveLength(1); expect(r.data.blocked[0].reason).toMatch(/used by del-b2/);
+      expect(await q(`select collection_id from products where slug = 'del-col-p'`)).toEqual([{ collection_id: null }]);   // kept, unassigned
+      expect(await q(`select 1 from collections where id = $1`, [locked])).toHaveLength(1);
+    });
+
+    it('bundles: deleted with their slots; one on a past order is refused so the order keeps its link', async () => {
+      const free = await bundle('del-bfree'), ordered = await bundle('del-bordered');
+      await q(`insert into bundle_slots (bundle_id, label, product_type) values ($1, 'Tee', 'tee')`, [free]);
+      const [o] = await q(`insert into orders (contact_email, contact_phone, address, subtotal_kobo, total_kobo) values ('b@example.com', '+2348031234567', '{}'::jsonb, 100, 100) returning id`);
+      await q(`insert into order_items (order_id, kind, name, quantity, unit_price_kobo, bundle_id) values ($1, 'bundle', 'x', 1, 100, $2)`, [o!.id, ordered]);
+      const r = await del('admin_bundles_delete', [free, ordered]);
+      expect(r.data.deleted).toBe(1);
+      expect(r.data.blocked).toHaveLength(1); expect(r.data.blocked[0].reason).toMatch(/1 past order line/);
+      expect(await q(`select 1 from bundle_slots where bundle_id = $1`, [free])).toHaveLength(0);
+      expect(await q(`select 1 from bundles where id = $1`, [ordered])).toHaveLength(1);
+    });
+
+    it('a published combo that replaced a bundle survives the bundle being deleted, and only an admin may delete', async () => {
+      const b = await bundle('del-legacy');
+      await q(`update combo_collections set legacy_bundle_id = $1 where slug = 'behold'`, [b]);
+      expect((await del('admin_bundles_delete', [b])).data.deleted).toBe(1);
+      expect(await q(`select legacy_bundle_id from combo_collections where slug = 'behold'`)).toEqual([{ legacy_bundle_id: null }]);
+      const cust = await makeUser('c-del@example.com');
+      expect((await rpc('admin_designs_delete', { actor: cust, ids: [await design('del-cust')] })).error?.message).toMatch(/forbidden/);
+    });
+  });
 });
