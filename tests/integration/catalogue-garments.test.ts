@@ -227,4 +227,39 @@ describe.skipIf(!TEST_DB)('sweatshirts, quality and colour photos (migration 002
       expect((await rpc('admin_designs_delete', { actor: cust, ids: [await design('del-cust')] })).error?.message).toMatch(/forbidden/);
     });
   });
+
+  describe('migration 0033: products for a new design', () => {
+    const colours = ['Black', 'White', 'Pink'], sizes = ['S', 'M'], frameSizes = [{ code: '12X16', label: '12 × 16 inches' }, { code: '16X20', label: '16 × 20 inches' }];
+    const make = (design_id: string, over: Record<string, unknown> = {}) => rpc('admin_design_make_products', { actor: admin, design_id, garments: true, frame: true, colours, sizes, frame_sizes: frameSizes, ...over });
+    const design = async (slug: string) => (await q(`insert into designs (slug, name, verse_reference) values ($1, $2, 'John 3:16') returning id`, [slug, `Word ${slug}`]))[0]!.id as string;
+
+    it('creates the four garments and the frame as unpriced drafts with the colours and sizes given, and the catalogue list names the design', async () => {
+      const id = await design('mk-one');
+      const r = await make(id);
+      expect(r.error).toBeNull(); expect(r.data).toEqual({ products: 5, variants: 4 * 3 * 2 + 2, existing: 0 });
+      const rows = await q(`select slug, type, quality, status, base_price_kobo::int p from products where design_id = $1 order by slug`, [id]);
+      expect(rows.map((x) => [x.slug, x.type, x.quality, x.status, x.p])).toEqual([
+        ['mk-one-frame', 'frame', null, 'draft', 0], ['mk-one-hoodie', 'hoodie', null, 'draft', 0], ['mk-one-normal-tee', 'tee', 'normal', 'draft', 0],
+        ['mk-one-premium-tee', 'tee', 'premium', 'draft', 0], ['mk-one-sweatshirt', 'sweatshirt', null, 'draft', 0]]);
+      expect((await q(`select count(distinct colour)::int c from product_variants where product_id = (select id from products where slug = 'mk-one-hoodie')`))[0]!.c).toBe(3);
+      const list = (await rpc('admin_catalogue_list', { actor: admin })).data;
+      expect(list.products.find((x: { slug: string }) => x.slug === 'mk-one-hoodie').design_id).toBe(id);
+    });
+    it('is safe to repeat: nothing duplicated, a price you set survives, and it can create just the frame', async () => {
+      const id = await design('mk-two');
+      await make(id, { frame: false });
+      expect((await q(`select count(*)::int n from products where design_id = $1`, [id]))[0]!.n).toBe(4);
+      await q(`update products set base_price_kobo = 1800000 where slug = 'mk-two-premium-tee'`);
+      const again = await make(id, { frame: true });
+      expect(again.data).toMatchObject({ products: 1, existing: 4 });
+      expect((await q(`select count(*)::int n from products where design_id = $1`, [id]))[0]!.n).toBe(5);
+      expect(Number((await q(`select base_price_kobo from products where slug = 'mk-two-premium-tee'`))[0]!.base_price_kobo)).toBe(1800000);
+      expect((await make(id)).data).toEqual({ products: 0, variants: 0, existing: 5 });
+    });
+    it('needs an admin and a real design', async () => {
+      const cust = await makeUser('c-mk@example.com');
+      expect((await rpc('admin_design_make_products', { actor: cust, design_id: await design('mk-three'), garments: true, colours, sizes })).error?.message).toMatch(/forbidden/);
+      expect((await make('00000000-0000-0000-0000-000000000000')).error?.message).toMatch(/not_found/);
+    });
+  });
 });

@@ -74,3 +74,13 @@ Apply `supabase/migrations/0032_catalogue_delete.sql` (rollback: `supabase/rollb
 - **Collections** are deleted freely; their products and designs are **kept** and simply no longer belong to a collection (the message says how many). A collection a bundle slot is restricted to is protected until you change that bundle.
 - **Bundles** are deleted with their slots. A bundle that is **on a past order** is kept so the order stays readable: switch off "Visible on the store" to hide it. A combo that replaced a bundle simply loses the link.
 - Nothing partial: each item is checked on its own, so ticking several deletes the ones that can go and tells you why the others stayed.
+
+## Adding a new word and its products (migration 0033)
+Apply `supabase/migrations/0033_design_products.sql` (rollback: `supabase/rollback/0033_design_products.sql`).
+
+A **design** (word) on its own has nothing to price: prices belong to its **products** (Normal T-shirt, Premium T-shirt, Sweatshirt, Hoodie, frame). In **Admin → Catalogue → Designs**:
+- **New word:** tick **"Also create its products so I can set the prices"** (on by default) and, if you sell it as a print, **"Also a framed print"**, then Save. The products are created as drafts with no price.
+- **A word that has no products yet** is flagged **"No products yet"** in the list. Open it and press **Create the garments and frame**. It only creates what is missing; it never duplicates or overwrites a price or photo you set.
+- Each word now shows how many products it has.
+- Then go to **Products**, filter **Draft**, and set the prices (the bulk **Same price for selected** bar is the quickest), add photos, and set them Active.
+The colours and sizes used are Black, White, Royal Blue, Army Green, Yellow, Navy Blue, Pink, Brown and S to XXL; frames come in 12 × 16 and 16 × 20 inches.

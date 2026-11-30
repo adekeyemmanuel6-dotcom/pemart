@@ -4,6 +4,7 @@ import { ActionForm } from '@/components/admin/action-form';
 import { ProductBulk } from '@/components/admin/product-bulk';
 import { DeleteMany, DeleteOne } from '@/components/admin/delete-many';
 import { deleteBundlesAction, deleteCollectionsAction, deleteDesignsAction } from '@/lib/admin/actions-catalogue';
+import { makeDesignProductsAction } from '@/lib/admin/actions-admin';
 import { Card, DataTable, PageTitle, inputCls, labelCls } from '@/components/admin/ui';
 import { adm, requirePerm } from '@/lib/admin/db';
 import { saveCollectionAction, saveDesignAction, saveProductAction } from '@/lib/admin/actions-admin';
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: 'Catalogue' };
 type Cat = {
   collections: { id: string; slug: string; name: string; intro: string | null; hero_image: string | null; sort_order: number; is_active: boolean; is_seasonal: boolean }[];
   designs: { id: string; slug: string; name: string; story_or_verse: string | null; verse_reference: string | null; collection_id: string | null; artwork_front: string | null; artwork_back: string | null; preview_image: string | null; is_customisable: boolean; customisable_fields: string[]; is_active: boolean }[];
-  products: { id: string; slug: string; name: string; type: string; is_active: boolean; status?: 'draft' | 'active' | 'archived'; base_price_kobo: number; variants: number; images: number }[];
+  products: { id: string; slug: string; name: string; type: string; design_id?: string | null; is_active: boolean; status?: 'draft' | 'active' | 'archived'; base_price_kobo: number; variants: number; images: number }[];
   bundles: { id: string; slug: string; name: string; kind: string; price_kobo: number; is_active: boolean; slots: number; available_until: string | null }[];
 };
 const TABS = ['products', 'bundles', 'designs', 'collections'] as const;
@@ -27,6 +28,8 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
   const sp = await searchParams; const tab = (TABS as readonly string[]).includes(sp.tab ?? '') ? sp.tab! : 'products';
   const cat = await adm<Cat>('admin_catalogue_list', me);
   const q = (sp.q ?? '').toLowerCase();
+  const byDesign = new Map<string, number>();
+  for (const p of cat.products) if (p.design_id) byDesign.set(p.design_id, (byDesign.get(p.design_id) ?? 0) + 1);
   const collOpts = cat.collections.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>));
   return (
     <>
@@ -62,7 +65,7 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
         <DeleteMany action={deleteBundlesAction} noun="bundle" items={cat.bundles.map((b) => ({ id: b.id, name: b.name, hint: b.kind }))} /></>)}
 
       {tab === 'designs' && (<div className="space-y-2">
-        {cat.designs.map((d) => (<details key={d.id} className="rounded-lg border border-line bg-sand/30 p-3"><summary className="min-h-11 cursor-pointer font-semibold">{d.name} <span className="text-sm font-normal text-muted">· {d.slug}{d.is_active ? '' : ' · hidden'}</span></summary><DesignForm d={d} collOpts={collOpts} /><DeleteOne action={deleteDesignsAction} id={d.id} noun="design" name={d.name} /></details>))}
+        {cat.designs.map((d) => (<details key={d.id} className="rounded-lg border border-line bg-sand/30 p-3"><summary className="min-h-11 cursor-pointer font-semibold">{d.name} <span className="text-sm font-normal text-muted">· {d.slug}{d.is_active ? '' : ' · hidden'}</span>{(byDesign.get(d.id) ?? 0) === 0 ? <span className="ml-2 rounded-full bg-ember px-2 py-0.5 text-xs font-semibold text-[#141414]">No products yet</span> : <span className="ml-2 text-sm font-normal text-muted">· {byDesign.get(d.id)} product{byDesign.get(d.id) === 1 ? '' : 's'}</span>}</summary><DesignForm d={d} collOpts={collOpts} /><DeleteOne action={deleteDesignsAction} id={d.id} noun="design" name={d.name} /></details>))}
         <details className="rounded-lg border-2 border-ink p-3"><summary className="min-h-11 cursor-pointer font-semibold">+ New design</summary><DesignForm collOpts={collOpts} /></details>
         <DeleteMany action={deleteDesignsAction} noun="design" items={cat.designs.map((d) => ({ id: d.id, name: d.name, hint: d.slug }))} /></div>)}
 
@@ -75,18 +78,25 @@ export default async function CataloguePage({ searchParams }: { searchParams: Pr
 }
 
 function CollectionForm({ c }: { c?: Cat['collections'][number] }) {
+  const fid = `c-${c?.id ?? 'new'}`;
   return (<ActionForm action={saveCollectionAction} submitLabel="Save collection" className="mt-3">{c && <input type="hidden" name="id" value={c.id} />}
-    <div className="grid gap-3 sm:grid-cols-2"><div><label className={labelCls}>Name</label><input name="name" defaultValue={c?.name} required className={inputCls} /></div><div><label className={labelCls}>Slug</label><input name="slug" defaultValue={c?.slug} required pattern="[a-z0-9]+(-[a-z0-9]+)*" className={inputCls} /></div>
-      <div className="sm:col-span-2"><label className={labelCls}>Intro (shown at the top of the page)</label><textarea name="intro" defaultValue={c?.intro ?? ''} rows={2} className={`${inputCls} py-2`} /></div>
-      <div><label className={labelCls}>Hero image URL</label><input name="hero_image" defaultValue={c?.hero_image ?? ''} className={inputCls} /></div><div><label className={labelCls}>Sort order</label><input name="sort_order" type="number" defaultValue={c?.sort_order ?? 0} className={inputCls} /></div></div>
+    <div className="grid gap-3 sm:grid-cols-2"><div><label className={labelCls} htmlFor={`${fid}-name`}>Name</label><input id={`${fid}-name`} name="name" defaultValue={c?.name} required className={inputCls} /></div><div><label className={labelCls} htmlFor={`${fid}-slug`}>Slug</label><input id={`${fid}-slug`} name="slug" defaultValue={c?.slug} required pattern="[a-z0-9]+(-[a-z0-9]+)*" className={inputCls} /></div>
+      <div className="sm:col-span-2"><label className={labelCls} htmlFor={`${fid}-intro`}>Intro (shown at the top of the page)</label><textarea id={`${fid}-intro`} name="intro" defaultValue={c?.intro ?? ''} rows={2} className={`${inputCls} py-2`} /></div>
+      <div><label className={labelCls} htmlFor={`${fid}-hero_image`}>Hero image URL</label><input id={`${fid}-hero_image`} name="hero_image" defaultValue={c?.hero_image ?? ''} className={inputCls} /></div><div><label className={labelCls} htmlFor={`${fid}-sort_order`}>Sort order</label><input id={`${fid}-sort_order`} name="sort_order" type="number" defaultValue={c?.sort_order ?? 0} className={inputCls} /></div></div>
     <div className="mt-2 flex gap-5 text-sm"><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="is_active" defaultChecked={c?.is_active ?? true} className="size-5 accent-ink" />Visible</label><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="is_seasonal" defaultChecked={c?.is_seasonal} className="size-5 accent-ink" />Seasonal</label></div></ActionForm>);
 }
 function DesignForm({ d, collOpts }: { d?: Cat['designs'][number]; collOpts: React.ReactNode }) {
-  return (<ActionForm action={saveDesignAction} submitLabel="Save design" className="mt-3">{d && <input type="hidden" name="id" value={d.id} />}
-    <div className="grid gap-3 sm:grid-cols-2"><div><label className={labelCls}>Name</label><input name="name" defaultValue={d?.name} required className={inputCls} /></div><div><label className={labelCls}>Slug</label><input name="slug" defaultValue={d?.slug} required pattern="[a-z0-9]+(-[a-z0-9]+)*" className={inputCls} /></div>
-      <div><label className={labelCls}>Collection</label><select name="collection_id" defaultValue={d?.collection_id ?? ''} className={inputCls}><option value="">None</option>{collOpts}</select></div><div><label className={labelCls}>Verse reference</label><input name="verse_reference" defaultValue={d?.verse_reference ?? ''} className={inputCls} /></div>
-      <div className="sm:col-span-2"><label className={labelCls}>Story or verse (KJV wording for scripture)</label><textarea name="story_or_verse" defaultValue={d?.story_or_verse ?? ''} rows={2} className={`${inputCls} py-2`} /></div>
-      <div><label className={labelCls}>Back artwork (URL)</label><input name="artwork_back" defaultValue={d?.artwork_back ?? ''} className={inputCls} /></div><div><label className={labelCls}>Front artwork (URL)</label><input name="artwork_front" defaultValue={d?.artwork_front ?? ''} className={inputCls} /></div>
-      <div><label className={labelCls}>Preview image (URL)</label><input name="preview_image" defaultValue={d?.preview_image ?? ''} className={inputCls} /></div><div><label className={labelCls}>Personalise fields (name, date, verse)</label><input name="customisable_fields" defaultValue={(d?.customisable_fields ?? []).join(', ')} className={inputCls} /></div></div>
-    <div className="mt-2 flex gap-5 text-sm"><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="is_customisable" defaultChecked={d?.is_customisable} className="size-5 accent-ink" />Can be personalised</label><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="is_active" defaultChecked={d?.is_active ?? true} className="size-5 accent-ink" />Visible</label></div></ActionForm>);
+  const fid = `d-${d?.id ?? 'new'}`;
+  return (<><ActionForm action={saveDesignAction} submitLabel="Save design" className="mt-3">{d && <input type="hidden" name="id" value={d.id} />}
+    <div className="grid gap-3 sm:grid-cols-2"><div><label className={labelCls} htmlFor={`${fid}-name`}>Name</label><input id={`${fid}-name`} name="name" defaultValue={d?.name} required className={inputCls} /></div><div><label className={labelCls} htmlFor={`${fid}-slug`}>Slug</label><input id={`${fid}-slug`} name="slug" defaultValue={d?.slug} required pattern="[a-z0-9]+(-[a-z0-9]+)*" className={inputCls} /></div>
+      <div><label className={labelCls} htmlFor={`${fid}-collection_id`}>Collection</label><select id={`${fid}-collection_id`} name="collection_id" defaultValue={d?.collection_id ?? ''} className={inputCls}><option value="">None</option>{collOpts}</select></div><div><label className={labelCls} htmlFor={`${fid}-verse_reference`}>Verse reference</label><input id={`${fid}-verse_reference`} name="verse_reference" defaultValue={d?.verse_reference ?? ''} className={inputCls} /></div>
+      <div className="sm:col-span-2"><label className={labelCls} htmlFor={`${fid}-story_or_verse`}>Story or verse (KJV wording for scripture)</label><textarea id={`${fid}-story_or_verse`} name="story_or_verse" defaultValue={d?.story_or_verse ?? ''} rows={2} className={`${inputCls} py-2`} /></div>
+      <div><label className={labelCls} htmlFor={`${fid}-artwork_back`}>Back artwork (URL)</label><input id={`${fid}-artwork_back`} name="artwork_back" defaultValue={d?.artwork_back ?? ''} className={inputCls} /></div><div><label className={labelCls} htmlFor={`${fid}-artwork_front`}>Front artwork (URL)</label><input id={`${fid}-artwork_front`} name="artwork_front" defaultValue={d?.artwork_front ?? ''} className={inputCls} /></div>
+      <div><label className={labelCls} htmlFor={`${fid}-preview_image`}>Preview image (URL)</label><input id={`${fid}-preview_image`} name="preview_image" defaultValue={d?.preview_image ?? ''} className={inputCls} /></div><div><label className={labelCls} htmlFor={`${fid}-customisable_fields`}>Personalise fields (name, date, verse)</label><input id={`${fid}-customisable_fields`} name="customisable_fields" defaultValue={(d?.customisable_fields ?? []).join(', ')} className={inputCls} /></div></div>
+    <div className="mt-2 flex gap-5 text-sm"><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="is_customisable" defaultChecked={d?.is_customisable} className="size-5 accent-ink" />Can be personalised</label><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="is_active" defaultChecked={d?.is_active ?? true} className="size-5 accent-ink" />Visible</label></div>{!d && (<div className="mt-3 rounded-md border border-line bg-paper p-3 text-sm"><label className="flex min-h-11 items-center gap-2 font-semibold"><input type="checkbox" name="make_products" defaultChecked className="size-5 accent-ink" />Also create its products so I can set the prices</label><p className="ml-7 text-muted">Normal T-shirt, Premium T-shirt, Sweatshirt and Hoodie, each in every colour and size, as drafts with no price.</p>
+      <label className="ml-7 flex min-h-11 items-center gap-2"><input type="checkbox" name="make_frame" className="size-5 accent-ink" />Also a framed print</label></div>)}</ActionForm>
+  {d && (<div className="mt-4 rounded-md border border-line bg-paper p-3"><p className="font-semibold">Products for this word</p><p className="mb-2 text-sm text-muted">Creates what is missing (nothing is duplicated or overwritten), as drafts with no price. Then set the prices under Products, filter Draft.</p>
+    <ActionForm action={makeDesignProductsAction} submitLabel="Create the garments and frame" pendingLabel="Creating…" variant="secondary"><input type="hidden" name="design_id" value={d.id} />
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="garments" defaultChecked className="size-5 accent-ink" />Normal T-shirt, Premium T-shirt, Sweatshirt, Hoodie</label>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="frame" defaultChecked className="size-5 accent-ink" />Framed print</label></ActionForm></div>)}</>);
 }

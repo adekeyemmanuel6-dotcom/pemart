@@ -3,6 +3,7 @@ import { NIGERIAN_STATES } from '@/lib/shipping';
 import { WORD_THEMES, BRAND_COLLECTIONS } from '@/lib/brand';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
+import { FRAME_SIZES_DEFAULT, GARMENT_COLOURS_DEFAULT, GARMENT_SIZES_DEFAULT } from '@/lib/catalogue/garment-defaults';
 import { adm, refreshStorefront, requireAdmin, requirePerm } from './db';
 import { bool, int, kobo, lagosDt, list, optStr, run, str } from './actions-core';
 import type { AdminResult } from './types';
@@ -54,7 +55,7 @@ export async function saveDesignAction(_p: AdminResult, fd: FormData): Promise<A
   const me = await requirePerm('catalogue');
   return run(CAT, async () => {
     const id = optStr(fd, 'id');
-    await adm('admin_save', me, {
+    const saved = await adm<{ id: string }>('admin_save', me, {
       table: 'designs',
       row: {
         ...(id ? { id } : {}),
@@ -71,8 +72,28 @@ export async function saveDesignAction(_p: AdminResult, fd: FormData): Promise<A
         is_active: bool(fd, 'is_active'),
       },
     });
+    // "Also create its products": for a NEW design, set it up with its garments (and frame) as drafts, so it can be priced straight away.
+    let extra = '';
+    if (!id && bool(fd, 'make_products')) {
+      const r = await adm<{ products: number }>('admin_design_make_products', me, { design_id: saved.id, garments: true, frame: bool(fd, 'make_frame'), colours: GARMENT_COLOURS_DEFAULT, sizes: GARMENT_SIZES_DEFAULT, frame_sizes: FRAME_SIZES_DEFAULT });
+      extra = ` ${r.products} draft product${r.products === 1 ? '' : 's'} created: set their prices under Products (filter: Draft).`;
+    }
     refreshStorefront();
-    return done('Design saved.');
+    return done(`Design saved.${extra}`);
+  });
+}
+
+/** Create the garments (and optionally the frame) of an existing design as drafts with no price. Never duplicates or overwrites. */
+export async function makeDesignProductsAction(_p: AdminResult, fd: FormData): Promise<AdminResult> {
+  const me = await requirePerm('catalogue');
+  return run(CAT, async () => {
+    const r = await adm<{ products: number; variants: number; existing: number }>('admin_design_make_products', me, {
+      design_id: uuid.parse(str(fd, 'design_id')), garments: bool(fd, 'garments'), frame: bool(fd, 'frame'),
+      colours: GARMENT_COLOURS_DEFAULT, sizes: GARMENT_SIZES_DEFAULT, frame_sizes: FRAME_SIZES_DEFAULT,
+    });
+    refreshStorefront();
+    if (r.products === 0 && r.variants === 0) return done('Nothing new to create: those products already exist.');
+    return done(`${r.products} draft product${r.products === 1 ? '' : 's'} created (${r.variants} colour and size options)${r.existing ? `, ${r.existing} already existed` : ''}. Set their prices under Products (filter: Draft).`);
   });
 }
 
